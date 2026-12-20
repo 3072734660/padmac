@@ -37,6 +37,30 @@ padmac 来源于 [macPad](https://github.com/DCMMC/macPad) 项目。本仓库是
 
 触控应用切换、文件导入/导出、跨应用拖放、打开/保存面板、剪贴板、音频输出、定位、锁屏/睡眠协调、温度遥测等 iPadOS ↔ macOS 互通也在项目范围内。
 
+### 把 macOS 应用「放」到 iPad 主屏幕上
+
+macOS 里装好的应用可以**映射成 iPad 主屏幕图标**，不用先开桌面再去找它：
+
+- 在 macOS 的应用程序文件夹（或 `/Applications`）里打开 **「添加到 iPad 主屏幕」**，搜索、⌘ 多选或把 app 拖到它的图标上，再点添加；
+- iPad 主屏幕会出现对应快捷方式，名称与 Finder 里的中文名一致（例如「计算器」「Visual Studio Code」）；
+- 点这个图标时，**macOS 没运行会先启动 macOS，再直接打开那个应用**；
+- MacWSHost/padmac 的控制中心里也有「把 macOS 应用添加到主屏幕」按钮；
+- 删除主屏幕图标只是删掉快捷方式，**不会删除 macOS 里的应用**；在 macOS 里删掉应用后，后台任务也会自动移除对应图标。
+
+它底层是一个 `UIWebClip` 快捷方式（`macwshost://open-app?path=/Applications/xxx.app`），添加时不需要重启 SpringBoard。
+
+### iPad「文件」与 macOS 文件夹互相映射
+
+在 iPad **「文件」App → 我的 iPad → macPad**（目录名沿用原实现）里，可以直接看到 macOS 的文件夹和 iPad 相册：
+
+| iPad「文件」App | 对应 macOS | 行为 |
+| --- | --- | --- |
+| 桌面 / 文稿 / 下载 | macOS 的 `~/Desktop`、`~/Documents`、`~/Downloads` | **实时同步、iPad 端只读**：可以打开、拷出、分享；在 iPad 上修改不会写回 macOS |
+| **放入 macOS** | 收件箱，随后移到 macOS `~/Downloads` | **可写入口**：放进来的文件约 3 秒后自动出现在 macOS 的「下载」，之后在 macOS 里就能编辑 |
+| macOS 里的 `~/Pictures/iPad 照片` | iPad 相册（只读） | macOS 的图片、视频软件可以直接打开，不需要先把照片拷出来 |
+
+数据在 macOS 原位置，不是复制一份；iPad 端只读是因为 iPadOS 16 的 bindfs 挂载由内核强制只读，所以项目用「**macOS 是数据源，iPad 只读查看 + 可写收件箱**」的设计。重新越狱/启动 macOS 时挂载会自动恢复。通讯录、日历等没有做映射，macOS「照片」App 也没有接入。
+
 ### 中文界面的 macOS
 
 当前记录中的实拍可以看到：**中文菜单栏、中文 Finder 侧栏、中文系统菜单**，以及完整的 Dock 图标行。效果图来自 iPad 上的真实 macOS 会话，不是合成图；见上图和 [docs/images](docs/images/)。
