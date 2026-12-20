@@ -9,7 +9,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>zh_CN</string>
 	<key>CFBundleDisplayName</key>
-	<string>macPad</string>
+	<string>padmac</string>
 	<key>CFBundleExecutable</key>
 	<string>MacWSHost</string>
 	<key>CFBundleIdentifier</key>
@@ -17,7 +17,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>macPad</string>
+	<string>padmac</string>
 	<key>CFBundleIconFiles</key>
 	<array>
 		<string>AppIcon</string>
