@@ -11207,6 +11207,137 @@ static void macws_install_target_feature_flag_compatibility(void) {
                    (void **)&macws_os_feature_enabled_impl_orig);
 }
 
+// ChatGPT 26.1218.51550 is the first tested Electron/Chromium 159 build whose
+// helpers use Apéritif, a PartitionAlloc 16-GiB -> 8-GiB port and an Oilpan
+// 16-GiB -> 4-GiB compressed-pointer cage. Those compatibility changes live in
+// its UUID-locked framework profile, not here. This exact-process launch
+// contract supplies the already-defined macOS-host compatibility switches and
+// selects the configurations that were verified end-to-end on iPad13,5:
+// software GPU output avoids Dawn's unsupported ImportSharedTextureMemory
+// path, and V8 jitless mode avoids a late crash in its background compiler.
+// The app still renders its real login UI and performs normal process startup;
+// re-exec is one-shot and leaves every other process untouched.
+static bool macws_is_chatgpt159_main_path(const char *path) {
+    if (!path) return false;
+    return strcmp(path, "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT") == 0 ||
+           strcmp(path, "/private/var/root/Desktop/chatgpt/ChatGPT.app/Contents/MacOS/ChatGPT") == 0 ||
+           strcmp(path, "/var/root/Desktop/chatgpt/ChatGPT.app/Contents/MacOS/ChatGPT") == 0;
+}
+
+static void macws_chatgpt159_ensure_presentation(int remainingAttempts) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        Class applicationClass = objc_getClass("NSApplication");
+        if (!applicationClass) return;
+        id application = ((id (*)(id, SEL))objc_msgSend)(
+            (id)applicationClass, sel_registerName("sharedApplication"));
+        if (!application) return;
+        id candidate = nil;
+        dprintf(STDERR_FILENO,
+                "#### CHATGPT159-PRESENT attempt=%d app=%p\n",
+                remainingAttempts, application);
+        for (id window in ((id (*)(id, SEL))objc_msgSend)(
+                     application, sel_registerName("windows"))) {
+            NSInteger level = ((NSInteger (*)(id, SEL))objc_msgSend)(
+                window, sel_registerName("level"));
+            BOOL canBecomeKey = ((BOOL (*)(id, SEL))objc_msgSend)(
+                window, sel_registerName("canBecomeKeyWindow"));
+            if (level != 0 || !canBecomeKey) continue;
+            BOOL visible = ((BOOL (*)(id, SEL))objc_msgSend)(
+                window, sel_registerName("isVisible"));
+            id title = ((id (*)(id, SEL))objc_msgSend)(
+                window, sel_registerName("title"));
+            dprintf(STDERR_FILENO,
+                    "#### CHATGPT159-PRESENT window=%p class=%s title=%s "
+                    "level=%ld canBecomeKey=%d visible=%d\n",
+                    window, object_getClassName(window),
+                    title ? [title UTF8String] : "(null)",
+                    (long)level, canBecomeKey, visible);
+            if (visible) return;
+            if (!candidate) candidate = window;
+        }
+        if (candidate) {
+            ((void (*)(id, SEL, id))objc_msgSend)(
+                candidate, sel_registerName("makeKeyAndOrderFront:"), nil);
+            ((void (*)(id, SEL, BOOL))objc_msgSend)(
+                application, sel_registerName("activateIgnoringOtherApps:"), YES);
+        }
+        if (remainingAttempts > 0) {
+            // Hostd's launcher can deliver its single reopen event before a
+            // slow first Electron launch has created its content window.
+            // Retry the ordinary AppKit ordering path for this app only.
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                         (int64_t)NSEC_PER_SEC),
+                           dispatch_get_main_queue(), ^{
+                macws_chatgpt159_ensure_presentation(remainingAttempts - 1);
+            });
+        }
+    });
+}
+
+static void *macws_chatgpt159_presentation_thread(void *unused) {
+    (void)unused;
+    // Constructor-time dispatch can enqueue before AppKit/libdispatch has
+    // installed the process main queue. Wait for the application main loop,
+    // then dispatch the ordinary window ordering transaction there.
+    sleep(3);
+    macws_chatgpt159_ensure_presentation(8);
+    return NULL;
+}
+
+__attribute__((constructor(101)))
+static void macws_apply_chatgpt159_launch_contract(void) {
+    char executable[PATH_MAX] = {0};
+    uint32_t executableSize = sizeof(executable);
+    if (_NSGetExecutablePath(executable, &executableSize) != 0 ||
+        !macws_is_chatgpt159_main_path(executable)) return;
+    int argc = 0;
+    if (_NSGetArgc()) argc = *_NSGetArgc();
+    char ***argvPointer = _NSGetArgv();
+    if (argc < 0 || argc > 240 || !argvPointer || !*argvPointer) return;
+    char **original = *argvPointer;
+    bool hasGPU = false, hasJIT = false, hasBreakpad = false;
+    for (int index = 0; index < argc; index++) {
+        if (!original[index]) return;
+        if (strcmp(original[index], "--disable-gpu") == 0) hasGPU = true;
+        if (strcmp(original[index], "--js-flags=--jitless") == 0) hasJIT = true;
+        if (strcmp(original[index], "--disable-breakpad") == 0) hasBreakpad = true;
+    }
+    if (hasGPU && hasJIT && hasBreakpad) {
+        pthread_t thread;
+        pthread_attr_t attributes;
+        pthread_attr_init(&attributes);
+        pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+        (void)pthread_create(&thread, &attributes,
+                             macws_chatgpt159_presentation_thread, NULL);
+        pthread_attr_destroy(&attributes);
+        return;
+    }
+    if (getenv("MACWS_CHATGPT_REEXEC_DONE")) return;
+    char **arguments = calloc((size_t)argc + 4, sizeof(char *));
+    if (!arguments) return;
+    for (int index = 0; index < argc; index++) arguments[index] = original[index];
+    int count = argc;
+    if (!hasGPU) arguments[count++] = (char *)"--disable-gpu";
+    if (!hasBreakpad) arguments[count++] = (char *)"--disable-breakpad";
+    if (!hasJIT) arguments[count++] = (char *)"--js-flags=--jitless";
+    arguments[count] = NULL;
+    setenv("MACWS_CHATGPT_REEXEC_DONE", "1", 1);
+    setenv("ELECTRON_ENABLE_LOGGING", "1", 1);
+    setenv("ELECTRON_NO_ATTACH_CONSOLE", "1", 1);
+    setenv("MACWS_JIT_MPROTECT_COMPAT", "1", 1);
+    setenv("MACWS_JIT_FAULT_WRITE_COMPAT", "1", 1);
+    setenv("MACWS_AMFI_IMMOVABLE_TASK_PORT_COMPAT", "1", 1);
+    setenv("MACWS_CRASHPAD_IMMOVABLE_TASK_PORT_COMPAT", "1", 1);
+    setenv("MACWS_MACOS_SYSTEM_POLICY_COMPAT", "1", 1);
+    extern char **environ;
+    dprintf(STDERR_FILENO,
+            "#### CHATGPT159-LAUNCH-CONTRACT reexec uid=%d argc=%d "
+            "gpu=software jit=jitless\n", getuid(), argc);
+    execve(executable, arguments, environ);
+    dprintf(STDERR_FILENO,
+            "#### CHATGPT159-LAUNCH-CONTRACT reexec failed errno=%d\n", errno);
+}
+
 __attribute__((constructor)) void InitStuff() {
     atomic_store_explicit(&g_macws_libsystem_runtime_ready, true,
                           memory_order_release);
@@ -11617,6 +11748,23 @@ int sandbox_init_new(const char *profile, uint64_t flags, char **errorbuf) {
             "#### SANDBOX-COMPAT sandbox_init profile=%s flags=%#llx -> 0 "
             "(macOS named profiles unavailable on iOS host)\n",
             profile ?: "(null)", (unsigned long long)flags);
+    }
+    return 0;
+}
+
+// The compatibility boundaries above report that a macOS sandbox profile was
+// applied, but iPadOS cannot enforce Seatbelt. Chromium 159's Apéritif child
+// bootstrap confirms the result with sandbox_check(getpid(), NULL, 0) and
+// deliberately traps when it returns zero. Match the successful sandbox_init
+// result only for that exact query in an Aperitif helper. Other processes are
+// not Seatbelt-confined after the compatibility boundaries above, so report
+// their actual unsandboxed state without recursing through this interposition.
+extern int sandbox_check(pid_t pid, const char *operation, int type, ...);
+int macws_sandbox_check_new(pid_t pid, const char *operation, int type, ...) {
+    const char *program = getprogname();
+    if (pid == getpid() && operation == NULL && type == 0 && program &&
+        strstr(program, "(Aperitif") != NULL) {
+        return 1;
     }
     return 0;
 }
@@ -14106,6 +14254,19 @@ static void macws_register_quicklook_image_thumbnail_repair(void) {
         macws_install_quicklook_image_thumbnail_repair);
 }
 
+// iPadOS 16 has the Libquarantine symbol but no responsibility policy. The
+// original returns -1 with ENOPOLICY (103). Chromium 159's
+// base::ResponsiblePidIfNotSelf() PCHECKs that result, although macOS versions
+// without responsibility support model a process as responsible for itself.
+// Return the queried pid so IsProcessSelfResponsible() is true and
+// ResponsiblePidIfNotSelf() yields nullopt, matching that documented fallback.
+extern pid_t responsibility_get_pid_responsible_for_pid(pid_t pid);
+static pid_t macws_responsibility_get_pid_responsible_for_pid(pid_t pid) {
+    return pid;
+}
+DYLD_INTERPOSE(macws_responsibility_get_pid_responsible_for_pid,
+               responsibility_get_pid_responsible_for_pid);
+
 DYLD_INTERPOSE(sysctlbyname_new, sysctlbyname);
 DYLD_INTERPOSE(LMGetBootDrive_new, LMGetBootDrive);
 DYLD_INTERPOSE(macws_CFURLCopyResourcePropertyValuesAndFlags,
@@ -14118,6 +14279,7 @@ DYLD_INTERPOSE(macws_sandbox_ms, __sandbox_ms);
 DYLD_INTERPOSE(csr_get_active_config_new, csr_get_active_config);
 DYLD_INTERPOSE(sandbox_init_with_parameters_new, sandbox_init_with_parameters);
 DYLD_INTERPOSE(sandbox_init_new, sandbox_init);
+DYLD_INTERPOSE(macws_sandbox_check_new, sandbox_check);
 DYLD_INTERPOSE(macws_fileport_makefd, fileport_makefd);
 DYLD_INTERPOSE(macws_fileport_makeport, fileport_makeport);
 DYLD_INTERPOSE(mach_port_construct_new, mach_port_construct);

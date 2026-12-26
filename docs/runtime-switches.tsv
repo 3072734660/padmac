@@ -460,3 +460,4 @@ env	MACWS_PRIVATE_CACHE_LIFECYCLE	auto	Optional macPad account jobs	Enables the 
 env	MACWS_SESSION_CACHE_DIR	auto	Optional macPad account jobs	User session cache directory.
 env	MACWS_SESSION_TEMP_DIR	auto	Optional macPad account jobs	User session temporary directory.
 env	MACWS_SESSION_USER_DIR	auto	Optional macPad account jobs	User session working directory.
+env	MACWS_CHATGPT_REEXEC_DONE	auto	ChatGPT 26.1218.51550 launch contract	One-shot marker written before exact-process re-exec; not read by other processes.

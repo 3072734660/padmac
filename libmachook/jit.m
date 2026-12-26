@@ -25,7 +25,12 @@ static int requestJITFromAutosignd(void) {
                 getpid(), getprogname() ?: "(unknown)", errno);
         return 0;
     }
-    struct timeval timeout = { .tv_sec = 2, .tv_usec = 0 };
+    // A cold Electron helper launch can queue several dependency-signing
+    // requests behind this one in autosignd's serial dispatcher. Two seconds
+    // expired while a new ChatGPT bundle was still being examined, leaving the
+    // child without CS_DEBUGGED. Keep the same authenticated handshake and
+    // allow the daemon time to finish its existing work.
+    struct timeval timeout = { .tv_sec = 30, .tv_usec = 0 };
     (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO,
                      &timeout, sizeof(timeout));
     (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO,
