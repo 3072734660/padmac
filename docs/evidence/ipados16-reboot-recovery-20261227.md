@@ -380,3 +380,34 @@ DSH50220、TCC63533、securityd98476 均继续存活。
   1. **Codex Unlimit 原生应用**（uicache 注册的 `.app`，首选；出现在应用程序/主屏幕，启动真实窗口）；
   2. mac桌面 `Codex Unlimit.app` 别名；
   3. 原Safari地址与网关自启仍可备用；早先WebClip已移除，避免重复图标。
+
+## 9. 19:34–19:45 追加：ChatGPT 原生主屏幕应用
+
+- 按同样的 macPadLink 机制安装原生 iOS 应用：
+  `/var/jb/Applications/MacPadLink-ChatGPT.app`，`CFBundleIdentifier=com.macwsguide.link.ChatGPT`、
+  显示名称 `ChatGPT`、`MacPadBundlePath=/Applications/ChatGPT.app`、`CFBundlePackageType=APPL`。
+  图标由已安装 ChatGPT.app 的官方 `Contents/Resources/electron.icns` 1024px转换到
+  `chatgpt-app-icon.png`（490240字节），由 `macpad_applink.sh` 写成各 AppIcon、LaunchIcon。
+  本目录保留该转换后的 PNG；未改 mac guest ChatGPT.app 本体的图标/签名。
+- `sudo /var/jb/bin/bash /var/jb/usr/macOS/bin/macpad_applink.sh add '/Applications/ChatGPT.app' 'ChatGPT' /var/jb/var/mobile/chatgpt-app-icon.png`
+  返回 `installed /var/jb/Applications/MacPadLink-ChatGPT.app`。`uicache -l` 同时列出
+  `com.macwsguide.link.ChatGPT` 与 `com.macwsguide.link.Codex-Unlimit`，所以 ChatGPT 与 Unlimited
+  一样已进入真实应用注册表/应用程序列表，并在 iPad 主屏幕出现同名 ChatGPT 图标。
+- 从新入口 `uiopen --bundleid com.macwsguide.link.ChatGPT` rc0，出现 iPad 原生 MacPadLink进程，
+  hostd 日志实际 `launch-path accepted requested=/Applications/ChatGPT.app`，启动 mac guest ChatGPT。
+  当时旧 ChatGPT PID5491被 hostd 判作 windowless 后由新冷启 PID36735取代；说明入口确实通向真实
+  ChatGPT而不是网页书签或空 stub。
+- **本次验收的遗留状态必须如实说明**：多次冷启/自动重启（36735、37513、37827、38715、39958）都停在
+  白底灰标的启动页。日志并非完全没启动：main frame finished load、React root render requested、
+  local stdio app-server initialize成功都有出现，但没有到 `app routes mounted` 或
+  `Local Work executor connected to rendezvous`；之后出现 `MaxListenersExceeded...11 render-process-gone listeners`
+  并持续卡住。期间 `kern.memorystatus_level` 在ChatGPT启动后从约77掉到11，mac guest swap仅384MB总/约169MB用，
+  总RSS看似被压缩，和早先正常实例稳定50不同。这是本次追加验证中出现的环境/内存问题，不能宣称新入口已把
+  完整已登录界面重新显示出来，也不能把卡启动页归因于图标或MacPadLink。
+- 为尝试恢复曾重启设备内 DSH job（`launchctl kickstart -k`，随后又 unload/load一次）；
+  当前新 DSH wrapper PID39526、node PID39547，复查无认证 HTTP401且 `launchctl list` 为0，服务已恢复；
+  gateway仍97966、自动启动作业仍加载。多次 TERM 后 hostd 会在约2.5秒后自动再拉起 ChatGPT，
+  所以最后没有把“已关闭”当作修复。当前应让设备正常重启以清除被压缩/泄漏的内存状态，再直接点新
+  **ChatGPT** 主屏幕图标验证已登录界面；不要在内存可用值11时继续并行冷启动多个大应用。
+- 结论分两层：**图标安装、原生注册与点击到 hostd 启动路径已证实；本次无法保证点击后立即加载完成，
+  当前 ChatGPT 冷启仍卡启动页，需要重启恢复，不应把这一段写成已完全通过。**
