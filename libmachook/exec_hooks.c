@@ -181,6 +181,33 @@ static bool is_codex_code_mode_host(const char *path) {
     return strcmp(basename, "codex-code-mode-host") == 0;
 }
 
+// The main ChatGPT process receives --js-flags=--jitless from its scoped
+// launch contract, but Electron does not propagate that switch to its
+// Aperitif NodeService utility. That child runs V8 workers and otherwise hits
+// the same late native-JIT SIGTRAP during OAuth token exchange. Append the
+// already verified flag at the helper exec boundary. Renderer helpers already
+// inherit it and are left untouched.
+static bool is_chatgpt159_aperitif_helper(const char *path) {
+    return path &&
+        strstr(path, "/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/") != NULL &&
+        strstr(path, "/Helpers/Codex (Aperitif") != NULL;
+}
+
+static char **chatgpt159_helper_argv(char *const argv[], const char *path) {
+    if (!argv || !is_chatgpt159_aperitif_helper(path)) return NULL;
+    size_t count = 0;
+    while (argv[count]) {
+        if (strcmp(argv[count], "--js-flags=--jitless") == 0) return NULL;
+        count++;
+    }
+    char **copy = calloc(count + 2, sizeof(char *));
+    if (!copy) return NULL;
+    for (size_t index = 0; index < count; index++) copy[index] = argv[index];
+    copy[count] = (char *)"--js-flags=--jitless";
+    copy[count + 1] = NULL;
+    return copy;
+}
+
 static bool env_key_matches(const char *entry, const char *key) {
     if (!entry || !key) return false;
     size_t key_len = strlen(key);
@@ -639,11 +666,14 @@ static int my_posix_spawn(pid_t *pid, const char *path,
     char *const *selected_argv = argv;
     if (terminal_direct_bash_child(path, envp) && argv && !argv[1])
         selected_argv = terminal_argv;
+    char **chatgptArgv = chatgpt159_helper_argv(argv, path);
+    if (chatgptArgv) selected_argv = chatgptArgv;
     if (overlay_diag)
         steam_overlay_dump_spawn("posix_spawn", path, selected_argv,
             selected.items ? selected.items : envp);
     int result = posix_spawn(pid, path, fa, attr, selected_argv,
         selected.items ? selected.items : envp);
+    free(chatgptArgv);
     if (overlay_diag) {
         pid_t child = result == 0 && pid ? *pid : -1;
         fprintf(stderr,
@@ -668,8 +698,11 @@ static int my_posix_spawnp(pid_t *pid, const char *file,
     if (overlay_diag)
         steam_overlay_dump_spawn("posix_spawnp", resolved ? resolved : file,
             argv, selected.items ? selected.items : envp);
-    int result = posix_spawnp(pid, file, fa, attr, argv,
+    char **chatgptArgv = chatgpt159_helper_argv(argv, resolved ? resolved : file);
+    char *const *selected_argv = chatgptArgv ? (char *const *)chatgptArgv : argv;
+    int result = posix_spawnp(pid, file, fa, attr, selected_argv,
         selected.items ? selected.items : envp);
+    free(chatgptArgv);
     if (overlay_diag) {
         pid_t child = result == 0 && pid ? *pid : -1;
         fprintf(stderr,
@@ -722,11 +755,14 @@ static int my_execve(const char *path, char *const argv[], char *const envp[]) {
     // this build; the posix_spawn branch above remains for other profiles.
     if (terminal_direct_bash_child(path, envp) && argv && !argv[1])
         selected_argv = terminal_argv;
+    char **chatgptArgv = chatgpt159_helper_argv(argv, path);
+    if (chatgptArgv) selected_argv = chatgptArgv;
     if (overlay_diag)
         steam_overlay_dump_spawn("execve", path, selected_argv,
             selected.items ? selected.items : envp);
     int result = execve(path, selected_argv,
                         selected.items ? selected.items : envp);
+    free(chatgptArgv);
     if (overlay_diag) {
         fprintf(stderr,
             "#### STEAM-OVERLAY-SPAWN execve-return=%d\n", result);

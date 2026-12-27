@@ -11329,6 +11329,13 @@ static void macws_apply_chatgpt159_launch_contract(void) {
     setenv("MACWS_AMFI_IMMOVABLE_TASK_PORT_COMPAT", "1", 1);
     setenv("MACWS_CRASHPAD_IMMOVABLE_TASK_PORT_COMPAT", "1", 1);
     setenv("MACWS_MACOS_SYSTEM_POLICY_COMPAT", "1", 1);
+    // The Ventura rootfs Security.framework trust store is unavailable on
+    // iPadOS (SecItemCopyMatching -50 / errKCNotAvailable -25291). Codex's
+    // bundled rustls HTTP client explicitly supports a PEM override; its log
+    // confirmed loading 128 roots with this path and no subsequent transport
+    // failures. Keep the system bundle scoped to this process and its helpers.
+    setenv("CODEX_CA_CERTIFICATE", "/etc/ssl/cert.pem", 1);
+    setenv("SSL_CERT_FILE", "/etc/ssl/cert.pem", 1);
     extern char **environ;
     dprintf(STDERR_FILENO,
             "#### CHATGPT159-LAUNCH-CONTRACT reexec uid=%d argc=%d "

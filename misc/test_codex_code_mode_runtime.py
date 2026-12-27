@@ -10,9 +10,18 @@ class CodexCodeModeRuntimeContractTests(unittest.TestCase):
     def test_adapter_is_scoped_to_exact_helper_basename(self):
         helper = EXEC_HOOKS.split(
             "static bool is_codex_code_mode_host", 1
-        )[1].split("static bool env_key_matches", 1)[0]
+        )[1].split("static bool is_chatgpt159_aperitif_helper", 1)[0]
         self.assertIn('strcmp(basename, "codex-code-mode-host") == 0', helper)
         self.assertNotIn("strstr(", helper)
+
+    def test_chatgpt_helper_contract_is_scoped_to_aperitif_children(self):
+        helper = EXEC_HOOKS.split(
+            "static bool is_chatgpt159_aperitif_helper", 1
+        )[1].split("static bool env_key_matches", 1)[0]
+        self.assertIn('"/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/"', helper)
+        self.assertIn('"/Helpers/Codex (Aperitif"', helper)
+        self.assertIn('strcmp(argv[count], "--js-flags=--jitless") == 0', helper)
+        self.assertIn('(char *)"--js-flags=--jitless"', helper)
 
     def test_spawn_and_execve_force_both_wx_adapters(self):
         selector = EXEC_HOOKS.split(
