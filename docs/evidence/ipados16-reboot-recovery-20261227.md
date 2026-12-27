@@ -240,3 +240,82 @@ launchd 作业已加载与故障恢复演练为证，下一次自然重启仍应
   `macpad_codex_unlimit_boot.sh`、`macpad_cc_driver.c`、`com.macwsguide.securityd.keepalive.plist`、
   `pyvenv.cfg.candidate`、`device_macos_gui.installed.sh` 与 before、已修改的四个 chatgpt 脚本。
 - 本地证据中一次性 DSH WebClip token、cookie 已脱敏；未把 auth.json/密码写进报告或本目录的提交。
+
+## 7. 19:00–19:12 追加：Unlimited 主屏幕应用与 Dot「此电脑」连接
+
+### 7.1 Codex Unlimit 现在是主屏幕上的独立可点击应用
+
+- 使用 macPad 自带的原生 `UIWebClip` 工具安装，不需要重启 SpringBoard：
+  `/var/jb/usr/macOS/bin/macws-webclip create macpad-app-com.macpad.codex-unlimit 'Codex Unlimit' 'http://127.0.0.1:8787/' <icon.png>`。
+  返回 `create macpad-app-com.macpad.codex-unlimit ok=1`。
+- 新应用元数据在 `/var/mobile/Library/WebClips/macpad-app-com.macpad.codex-unlimit.webclip/Info.plist`：
+  `Title=Codex Unlimit`、`URL=http://127.0.0.1:8787/`、`IconIsScreenShotBased=False`；
+  图标已由 macOS WebClip 服务写成该目录的 `icon.png`（130819字节）。
+  再执行 `macws-webclip sync` 输出 `kept=1 removed=0 refreshed=0`，应用目录仍保留，未被 DSH 的同步清理。
+- 图标本地源文件 `codex-unlimit-app-icon.png`（512×512，SHA-256
+  `716cdea0f8cfad65df6a2499caae4c6c7a0189e33f8a3fa1718044279571733b`）及可复现生成脚本
+  `make_codex_unlimit_icon.py` 已保存；这是本次自绘的深墨绿→青绿渐变、∞ 与金色光点图标，不使用用户数据。
+- 入口仍是本机网关 `http://127.0.0.1:8787/`，由 `com.macpad.codex-unlimit` 开机自启；主屏幕应用只是原生
+  WebClip 外壳，所以以后正常打开仍取决于网关和网络（网关本身本地可用，模型请求仍需代理）。
+  第一次尝试的临时 id `com.macpad.codex-unlimit` 已被 `macws-webclip remove ... ok=1` 移除，只留下正式 id。
+
+### 7.2 “设备 → 此电脑 连接不可用”的根因与修复
+
+**直接根因（第一层）已证实并修复：Electron 的 Local Work executor 在启动前被 Keychain 拦住。**
+
+- 最终主进程启动日志中，`tpp-local-executor` 连续24次 `startup failed ... 没有可用的钥匙串。你可能需要重新启动电脑。`。
+  同一时刻 Chromium 记录 `keychain_password_mac.mm:114 Keychain lookup failed ... -25291 errKCNotAvailable`。
+- 反查 `app.asar` 的 `.vite/build/early-bootstrap-601-123723b3f74b8be0.js`：Local Work executor 初始化先经
+  `remote-control-device-key.node` 的 `getOrCreateMacInstallationId` 保存安装 UUID。该 addon 的导入表只有
+  现代 `SecItemAdd/CopyMatching/Delete`，在当前 iPadOS host + Ventura chroot 返回 errSecNotAvailable。
+  普通 `/usr/bin/security` 的旧 login keychain 查询/解锁可用（前面已修 `securityd`），但这不能替代该 modern
+  keychain API；因此只让 `security show-keychain-info` 返回0并未让 Local Work executor 启动。
+- 采用最小 asar 补丁：仅把 JS 包装方法 `getOrCreateMacInstallationId(e,t)` 改为尝试原生调用；
+  仅当它同步抛错或返回的 promise 拒绝时，返回调用者原本就提供的文件持久化 UUID `t`。原生成功路径、
+  其他 Keychain 功能、设备签名密钥、账号凭据均未改。补丁保持替换字节数168完全相同，独立脚本
+  `patch_app_asar_local_executor.py`；已做 `node --check`。
+- Electron AsarIntegrity 同时校验每个 packed 文件的 SHA-256/4MiB blocks 和 Info.plist 中 header 哈希：
+  最终 `.vite/build/early-bootstrap-...js` hash `3736889c…67b31e`；header SHA-256
+  `3388b1fb743c098860bcddf53beef2288227727ef7a2681b895988d5414590df`，
+  已写入 `ChatGPT.app/Contents/Info.plist` 的 `ElectronAsarIntegrity["Resources/app.asar"]`。
+  最终 `Resources/app.asar` SHA-256 `3ec42eae5649318f4336379f48d035cb3f671bf61035b524e02a23cfbf57fa61`，
+  文件长度仍29406960；旧的已验证 archive `0d1bfb21…12f7a` 备份在设备
+  `.../backup/app.asar.before-local-executor-r164`，旧 Info 备份
+  `.../backup/Info.plist.before-local-executor-r168`。
+- 重开 ChatGPT 后实际日志：`Starting Local Work executor attempt=1` →
+  `Local Work executor spawned; awaiting rendezvous attempt=1` →
+  `executor_app_tools_registration appToolsIncluded=true inventoryReported=true` →
+  `Local Work executor connected to rendezvous attempt=1 connectionAttempt=1 requestId=req_…`；
+  `event=episode_finished outcome=recovered`，后续每60秒 sample 都持续 connected。原先不断重启的失败循环消失。
+- 安装 ID 已实际落到持久文件（Final home profile）：
+  `~/Library/Application Support/Codex/.codex-tpp-local-executor-installation-id.profile` 与 legacy 文件，
+  各37字节 UUID；无密钥/令牌内容写入报告。
+
+**界面实测：**在 ChatGPT 进入 Dot → 右侧「自定义」→「设备」，修正前（18:38截图 `round133_chatgpt_final.png`）
+显示「此电脑 连接不可用」。修复并重开后（`round186_devices.png`）出现带**绿色状态点**的
+`my-wjh-ipadpro / 此电脑 · 无访问权限`，原不可用提示已消失；19:05 点击这一行的权限开关，
+`round205_devices_allowed.png` 明确显示 **`此电脑 · 已允许访问`、蓝色开关开启、绿点在线**。
+同一弹窗仍有旧的灰色第二注册项和离线 `My-wjh-laptop`，本次未改/未删除旧项。当前界面就停在该设备页。
+
+**仍存在的下层限制（不能误报为完整 UI 自动化）：**本地执行器已连接，但同次启动的旧式 managed
+Computer Use helper `SkyComputerUseService` PID5804 在载入时仍因 Ventura缺少新系统 API 失败。
+本次已将原有 `libswiftObservation.dylib` 兼容 stub 的 CDHash
+`91c0e330a2e0d49c16465a59fb151ed1bdf76f64` 重新纳入 trustcache，使错误从缺 Observation 推进到
+`Symbol not found: _$s10Foundation14PredicateErrorV12invalidInputACvgZ`。用 LIEF 读取 helper 的4714个导入，
+并对实际运行库做 dlsym 检查，仍有约250个导出无法解析：Foundation14 Predicate/Expression 114项、
+SwiftUI新视觉/动画/状态 API 34项，以及 Swift 运行时的新版并发/128位整数等（前一轮记录为“116个”是
+当时仅枚举到 Foundation 这一层，不是全部）。Ventura 13.4 没有这些新框架接口，不能用已有兼容层安全假装实现。
+因此本次**确实修复了用户指出的“此电脑连接不可用”并授予访问权限**，但不能保证让 Dot 真正操控 macOS
+应用界面的旧式 Computer Use 能完成点击/输入；这条 macOS14+ helper 的工具能力仍有上述限制。
+可做本地文件/代码类工作的 Local Work executor 与连接状态已恢复，复测应区分这两层。
+
+### 7.3 冷启动持久性更新
+
+`/var/jb/usr/macOS/bin/macos_gui.sh` 再更新，SHA-256
+`d88f89f296566d0f4a055c7e498e3e05689b7a9a1a4f0c91b998f69e491253f5`（备份
+`.../backup/macos_gui.sh.before-r206`）。在 `restore_dsh_runtime_trust()` 末尾，当上述 Swift stub 存在时，
+额外把其固定 CDHash `91c0e330…f64` 加回 trustcache；它不影响“已允许访问”所需的 Local executor，只负责
+让可选 helper 走到上述 SDK 缺口。已 `bash -n` rc0，并真实运行
+`sudo /var/jb/bin/bash /var/jb/usr/macOS/bin/macos_gui.sh trust`，19:11:14→19:12:31 rc0，
+仍有 `DSH runtime compatibility trust restored`。此操作非破坏性，未重启 GUI；当时 ChatGPT5491、网关97966、
+DSH50220、TCC63533、securityd98476 均继续存活。
