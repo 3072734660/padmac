@@ -411,3 +411,37 @@ DSH50220、TCC63533、securityd98476 均继续存活。
   **ChatGPT** 主屏幕图标验证已登录界面；不要在内存可用值11时继续并行冷启动多个大应用。
 - 结论分两层：**图标安装、原生注册与点击到 hostd 启动路径已证实；本次无法保证点击后立即加载完成，
   当前 ChatGPT 冷启仍卡启动页，需要重启恢复，不应把这一段写成已完全通过。**
+
+## 10. 20:26–20:28 最终调整：去掉中间壳，ChatGPT / Unlimited 改为单层直达入口
+
+用户追问启动时为何先出现一个后台 app、再出现屏幕中的 app，并要求改为一层。原因和修复如下：
+
+- 第8/9节使用 `macpad_applink.sh` 安装的 `MacPadLink-Codex-Unlimit.app`、`MacPadLink-ChatGPT.app`
+  是真正注册在 `uicache` 里的 iOS 应用，它们以 UIApplication 前台启动，随后只是把
+  `macwshost://open-app?path=…` 交给 hostd。iPad 多任务因此会先看到一个原生 MacPadLink 壳，
+  然后 hostd 才把 macPad 中真正的 macOS app 窗口带出。进程实测两层分别存在：
+  MacPadLink-Codex-Unlimit PID48076 与 CodexUnlimit PID48094；
+  MacPadLink-ChatGPT PID49863 与 mac ChatGPT PID49955。壳进程会留在后台，故在切换器/后台里可见。
+  这不是 ChatGPT 重复实例，也不是 Unlimited 的页面自己跳转；是 macPadLink 两层设计的固有现象。
+- **最终一层方案**：移除两个 MacPadLink 壳及注册，改用 macPad 自带、官方 README 同样描述的
+  `UIWebClip → macwshost://open-app?path=...` 直达方式：
+  - `sudo macpad_applink.sh remove '/Applications/ChatGPT.app'` → `removed /var/jb/Applications/MacPadLink-ChatGPT.app`；
+  - `sudo macpad_applink.sh remove '/Applications/Codex Unlimit.app'` → `removed /var/jb/Applications/MacPadLink-Codex-Unlimit.app`；
+  - `/var/jb/usr/macOS/bin/macws-webclip add-app '/Applications/ChatGPT.app'` → `ok 已把「ChatGPT」添加到 iPad 主屏幕`；
+  - `/var/jb/usr/macOS/bin/macws-webclip add-app '/Applications/Codex Unlimit.app'` → `ok 已把「Codex Unlimit」添加到 iPad 主屏幕`。
+  `uicache -l` 已不再有 `com.macwsguide.link.*`；两个 wrapper 目录均确认不存在，旧 wrapper 进程已 TERM；
+  真正运行的 mac apps PID49955/48094 未受影响，继续运行。
+- 最终两个主屏幕入口是真正单层 WebClip（只做 URL 直达，不再有第二份 iOS 壳应用）：
+  - `macpad-app-com.openai.codex.webclip`：标题 `ChatGPT`，URL
+    `macwshost://open-app?path=/Applications/ChatGPT.app`，自动生成的 icon.png 25265字节。
+  - `macpad-app-com.macpad.codex-unlimit.desktop.webclip`：标题 `Codex Unlimit`，URL
+    `macwshost://open-app?path=/Applications/Codex%20Unlimit.app`，icon.png 23788字节。
+  两者 `FullScreen=False` 是该官方工具默认值；DSH 的旧WebClip保持不变。
+- **实测直达**：以 `uiopen --url '<上面的URL>'` 分别触发，两者均 rc0；hostd 日志显示
+  `launch-path accepted requested=/Applications/ChatGPT.app` → `launch-app reuse … pid=49955`；
+  以及 `launch-path accepted requested=/Applications/Codex Unlimit.app` → `launch-app reuse … pid=48094`。
+  `ps` 只剩两个实际 mac 应用进程与网关/DSH，没有任何 `MacPadLink-ChatGPT` 或 `MacPadLink-Codex` 进程。
+  最终mac framebuffer `round280_one_layer.png` 是稳定完整 Codex Unlimit 原生窗口，内存约68%。
+- **取舍**：去掉中间壳后，这两项不再以真正 iOS `.app` 的身份出现在 `uicache`/系统“应用程序”容量列表中；
+  它们是标准主屏幕 WebClip 快捷方式，macOS 应用本身仍在 macPad 的 Applications 中。要有 macPadLink 原生 `.app`
+  图标就必然经过该启动壳（两层）；要一层则用此 WebClip。当前按用户“改成一层的”采用后者。
