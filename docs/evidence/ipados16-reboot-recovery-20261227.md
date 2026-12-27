@@ -243,7 +243,7 @@ launchd 作业已加载与故障恢复演练为证，下一次自然重启仍应
 
 ## 7. 19:00–19:12 追加：Unlimited 主屏幕应用与 Dot「此电脑」连接
 
-### 7.1 Codex Unlimit 现在是主屏幕上的独立可点击应用
+### 7.1 中间方案：WebClip 主屏幕入口（最终已被第8节的真正原生应用取代并移除）
 
 - 使用 macPad 自带的原生 `UIWebClip` 工具安装，不需要重启 SpringBoard：
   `/var/jb/usr/macOS/bin/macws-webclip create macpad-app-com.macpad.codex-unlimit 'Codex Unlimit' 'http://127.0.0.1:8787/' <icon.png>`。
@@ -255,9 +255,12 @@ launchd 作业已加载与故障恢复演练为证，下一次自然重启仍应
 - 图标本地源文件 `codex-unlimit-app-icon.png`（512×512，SHA-256
   `716cdea0f8cfad65df6a2499caae4c6c7a0189e33f8a3fa1718044279571733b`）及可复现生成脚本
   `make_codex_unlimit_icon.py` 已保存；这是本次自绘的深墨绿→青绿渐变、∞ 与金色光点图标，不使用用户数据。
-- 入口仍是本机网关 `http://127.0.0.1:8787/`，由 `com.macpad.codex-unlimit` 开机自启；主屏幕应用只是原生
+- 入口仍是本机网关 `http://127.0.0.1:8787/`，由 `com.macpad.codex-unlimit` 开机自启；此中间方案只是
   WebClip 外壳，所以以后正常打开仍取决于网关和网络（网关本身本地可用，模型请求仍需代理）。
   第一次尝试的临时 id `com.macpad.codex-unlimit` 已被 `macws-webclip remove ... ok=1` 移除，只留下正式 id。
+  19:30 用户明确希望它出现在“应用程序”中后，已用 `macws-webclip remove macpad-app-com.macpad.codex-unlimit`
+  移除这个 WebClip（ok=1），改装真正的原生 `.app`；当前 `/var/mobile/Library/WebClips` 只剩 DSH。以下7.1
+  仅保留为中间过程，最终状态看第8节。
 
 ### 7.2 “设备 → 此电脑 连接不可用”的根因与修复
 
@@ -319,3 +322,61 @@ SwiftUI新视觉/动画/状态 API 34项，以及 Swift 运行时的新版并发
 `sudo /var/jb/bin/bash /var/jb/usr/macOS/bin/macos_gui.sh trust`，19:11:14→19:12:31 rc0，
 仍有 `DSH runtime compatibility trust restored`。此操作非破坏性，未重启 GUI；当时 ChatGPT5491、网关97966、
 DSH50220、TCC63533、securityd98476 均继续存活。
+
+## 8. 19:20–19:31 最终应用化：Unlimited 是原生 iPad .app，出现在“应用程序”并加入桌面
+
+用户进一步明确：希望 Unlimited 出现在应用程序中，并被添加到桌面。因此不再只依赖 Safari 型 WebClip：
+
+### 8.1 安装到 iPad 的真实原生应用
+
+- 用 macPad 自带 `macpad_applink.sh` 安装了一个真正的 iOS App 包（不是网页书签）：
+  `/var/jb/Applications/MacPadLink-Codex-Unlimit.app`。
+  身份：`CFBundleIdentifier=com.macwsguide.link.Codex-Unlimit`，`CFBundleDisplayName=Codex Unlimit`，
+  `CFBundleExecutable=MacPadLink`，`MacPadBundlePath=/Applications/Codex Unlimit.app`。
+- 安装命令和结果：
+  `sudo /var/jb/bin/bash /var/jb/usr/macOS/bin/macpad_applink.sh add '/Applications/Codex Unlimit.app' 'Codex Unlimit' /var/jb/var/mobile/codex-unlimit-app-icon.png`
+  → `installed /var/jb/Applications/MacPadLink-Codex-Unlimit.app`。
+  `uicache -l` 实际返回
+  `com.macwsguide.link.Codex-Unlimit : …/procursus/Applications/MacPadLink-Codex-Unlimit.app`，是原生应用注册表记录；
+  不是上一节的 WebClip 目录。主屏幕名称为 `Codex Unlimit`，图标三档 AppIcon*及LaunchIcon均为本报告的自绘PNG。
+- 从真实注册入口 `uiopen --bundleid com.macwsguide.link.Codex-Unlimit`（rc0）启动成功：
+  MacPadLink 进程出现，hostd 日志 `launch-path accepted requested=/Applications/Codex Unlimit.app …`
+  → `application-reopen … result=window-ready` → `state busy=NO phase=就绪`，最终窗口进程 PID24168。
+
+### 8.2 mac 端的独立应用窗口与真实界面验收
+
+- 新建持久 `/Applications/Codex Unlimit.app`（macOS应用包）：
+  - `Contents/MacOS/CodexUnlimit`，arm64 Mach-O，源 `codex_unlimit_app_legacy.m`；
+  - `Contents/Resources/AppIcon.icns`（自绘图标转换）；`Contents/Info.plist`：
+    `CFBundleIdentifier=com.macpad.codex-unlimit.desktop`、显示名 `Codex Unlimit`、普通前台 Cocoa App；
+  - 源文件及中间工程 `codex_unlimit_app.m`、`CodexUnlimit-Info.plist`、`CodexUnlimit.icns` 在本目录。
+- 初版使用新式 `WKWebView`，窗口能建立但网页所在视图持续空白（WebKit out-of-process WebContent没有在此chroot呈现）；
+  该尝试已废弃，不把空窗口当成功。最终换为 Ventura仍可用的 AppKit `NSWindow + WebKit WebView`（legacy、
+  in-process），重新编译并只替换可执行文件。最终窗口实际显示完整网关UI：
+  左侧 Codex Unlimit、新对话/dot/项目，中央“有什么可以帮忙？”及
+  `my-wjh-ipadpro`、`选择工作区`、权限 `完整访问权`、模型 `GPT-6.3 Astra Ultra` 均可见。
+  真机mac framebuffer证据 **`round238_legacy_ui.png`**，此时原生应用 PID24168 CPU约0.1%、RSS约206MB。
+- 注意原 `codex_unlimit_app.m` 是新式WKWebView失败版本，只留作改进记录；冷启动恢复和最终部署对应
+  `codex_unlimit_app_legacy.m`。窗口加载地址始终是本机 `http://127.0.0.1:8787/`，网关仍由launchd自启。
+
+### 8.3 签名、桌面快捷方式与重启持久化
+
+- 新编译二进制先被 AMFI SIGKILL；确认仅 linker-signed并不够。最终用设备
+  `/var/jb/usr/bin/ldid -S<经 merge_third_party_entitlements.py 合并、去 platform-application 的 entitlement>`
+  签名成功，最终 CodexUnlimit CDHash `5e22b302a24edebd5ed9a8197896329b8541db94`。
+  MacPadLink 模板/新副本 CDHash `570872b951e8fba917b472a3c90ac368c2067d74`。两者加入 trustcache后，
+  hostd真实启动并 window-ready（`round229`初版到`round238`最终版）。不记录任何凭据。
+- `macos_gui.sh` 再更新，最终 SHA-256
+  `216de9cbe05c5243434025f17b87a579efb27e5bc50282ca16ead76de2e14bc7`
+  （备份 `.../backup/macos_gui.sh.before-r240`；前版d88f…备份before-r206已保留）。`restore_dsh_runtime_trust()`
+  在上述两个持久文件存在时分别恢复两枚CDHash；已 `bash -n` rc0并真实运行 `macos_gui.sh trust` rc0
+  （19:30:28→19:31:46，未重启GUI）；验收时原生app24168仍在运行，网关97966/DSH50220/TCC63533/securityd98476存活。
+  与上一轮一样未再次重启整机，下一次自然启动靠此持久trust恢复来接纳新app。
+- **桌面快捷方式**：在macOS用户 root 的桌面创建符号链接
+  `/Users/root/Desktop/Codex Unlimit.app -> /Applications/Codex Unlimit.app`
+  （宿主 `/var/mnt/rootfs/private/var/root/Desktop/Codex Unlimit.app`，root:mobile，目标为chroot内绝对路径）。
+  在macPad桌面上它指向刚验收过的应用；iPad主屏幕/应用程序则由原生uicache注册（`com.macwsguide.link.Codex-Unlimit`）提供。
+- 最终保留的入口：
+  1. **Codex Unlimit 原生应用**（uicache 注册的 `.app`，首选；出现在应用程序/主屏幕，启动真实窗口）；
+  2. mac桌面 `Codex Unlimit.app` 别名；
+  3. 原Safari地址与网关自启仍可备用；早先WebClip已移除，避免重复图标。
