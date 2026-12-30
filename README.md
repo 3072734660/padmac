@@ -61,6 +61,21 @@ macOS 里装好的应用可以**映射成 iPad 主屏幕图标**，不用先开�
 
 数据在 macOS 原位置，不是复制一份；iPad 端只读是因为 iPadOS 16 的 bindfs 挂载由内核强制只读，所以项目用「**macOS 是数据源，iPad 只读查看 + 可写收件箱**」的设计。重新越狱/启动 macOS 时挂载会自动恢复。通讯录、日历等没有做映射，macOS「照片」App 也没有接入。
 
+### 锁屏后继续执行 ChatGPT 本地任务
+
+从 2026-12-30 的 hostd 版本开始，macPad 工作区进入睡眠（包括锁屏导致的睡眠）时，`macwshostd` 会把通过 padmac 启动的 **ChatGPT 本地执行器进程树**排除在 `SIGSTOP` 挂起之外。因此配置在 ChatGPT 会话里的本地工作区定时任务，可以在屏幕关闭时继续访问 iPad 内的 macOS 工作区，例如 `/private/var/root/Desktop/stellaros`。
+
+- 只匹配会话根可执行文件 `/Applications/ChatGPT.app/Contents/MacOS/ChatGPT`；其 Codex/CLI 子进程随该树保留，其他 Aqua 应用和普通 `custom-path` 应用仍按原逻辑休眠。
+- 显示合成、VNC、触摸/窗口交互仍然休眠；这不是“熄屏后还能继续点界面”的功能。
+- 后台执行会增加待机功耗和发热，长时间运行建议保持接通电源。
+- 该版本已经构建并部署，hostd 会打印 `workspace-power keepalive ...`；整夜定时任务是否落在本地执行器，最终仍应以那次 ChatGPT 自动化运行报告为准。
+
+### 预览（Preview）打开图片
+
+Preview 现在可以通过 hostd 正常打开图片并显示窗口，不再因 macOS 相机服务不可用而在约一分钟后 `signal-11` 退出。该问题实际来自 `ImageCaptureCore` 的 XPC 连接在失效时被并发释放，不是图片文件或 `NSPSMatrix` 日志的问题；修复在 `libmachook` 的连接生命周期兼容层中完成。
+
+“从相机/扫描仪导入”“从 iPhone 导入”等依赖 macOS ImageCaptureCore 相机 XPC 服务的功能仍不可用；这些服务（`com.apple.ptpcamerad`、`com.apple.mscamerad-xpc`）目前没有在 chroot 中提供。本次修复只保证普通图片打开稳定。
+
 ### 中文界面的 macOS
 
 当前记录中的实拍可以看到：**中文菜单栏、中文 Finder 侧栏、中文系统菜单**，以及完整的 Dock 图标行。效果图来自 iPad 上的真实 macOS 会话，不是合成图；见上图和 [docs/images](docs/images/)。
@@ -127,6 +142,8 @@ macPad 上游当前公开的验证矩阵如下（padmac fork 不扩大这个保�
 - 这是受控研究 beta，不是面向所有用户的稳定产品；不要让未知系统版本直接套用硬编码适配。
 - Safari/macOS WebKit、部分 Electron/Catalyst 应用、部分系统设置扩展和若干特权 Helper 仍受 iPadOS 策略、服务限制或签名链影响；具体以 [docs/evidence](docs/evidence/) 的最新记录为准。
 - 各种应用兼容性属于**范围有限的验证**；“能打开”不等于完整交互、保存、网页渲染或长期稳定。
+- Preview 的普通图片打开已修复；相机/扫描仪设备导入仍依赖尚未支持的 ImageCaptureCore XPC 服务。
+- 锁屏保活只针对 ChatGPT 本地执行器进程树，不保活普通 GUI 应用或 VNC 画面；它会增加待机功耗，也不能绕过 ChatGPT 自身的额度、网络或执行环境限制。
 - 不要提交 Apple 私有二进制、macOS rootfs 文件、商业应用或游戏数据到 Git。
 - 设备上的信任缓存是易失的，重启后需要重新越狱和重建；不要绕过项目的 trustcache/签名检查来“让它先跑起来”。
 

@@ -16,6 +16,8 @@
 
 [12 月 16 日的跨应用实测](evidence/macpad-native-document-routing-20261216.md)覆盖了用户应用目录、原生文稿控制器、传统应用委托、默认打开方式和多窗口排序。TextEdit 能读到预置 Sublime 4200 保存的文本，macOS“预览”能打开并缩放 PDF。Safari 虽然显示过网址，网页正文仍为空白。独立 macOS WebKit 客户端也未能渲染本地页或 HTTPS 页。
 
+[12 月 30 日的 Preview 图片打开记录](evidence/imagecapture-preview-connection-20261230.md)修复了 PNG 打开后约一分钟崩溃的问题：`ICDeviceManager` 的 `NSXPCConnection` 在 macOS 相机服务不可用时被 invalidation 回调并发释放，`remoteManager` 随后在 `objc_retain` 崩溃。修复只恢复连接生命周期，不实现相机服务；普通图片打开已通过实拍验收，相机/扫描仪导入仍不可用。
+
 [安装包、进程复用和服务实测](evidence/macpad-package-service-runtime-20261216.md)增加了三条独立安装路径。使用工作区已有程序制作的双组件 PKG 和 APFS DMG 通过了编辑或缩放检查。原厂 Sublime Text 4200 ZIP 可以安装，启动仍遭系统拒绝。Safari 和独立 macOS WebKit 的同次进程日志均有服务查询拒绝。应用复用要同时核对进程身份、输入端点和窗口记录，退出状态只能由负责本次启动的等待者收取。
 
 [同一会话的命令与启动对照](evidence/macpad-package-service-runtime-20261216.md#guest-command-lookup)发现，用户应用按名称调用系统命令时可能选中 iPadOS 管理工具。用户应用、文稿服务和会话检查现使用 Ventura 命令路径。直接调用 `NSWorkspace` 启动应用仍会失败。检查 `macws_app_runtime.py` 的 `launchservices-open-failed` 和 `launchservices-missing-attribute` 时，传入请求进程的 PID。前者记录特定的启动失败，后者要求同一调用方实际输出属性缺失信息。两者均按日志行计数。
