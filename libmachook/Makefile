@@ -21,6 +21,7 @@ libmachook_FILES += Compatibility/MacWSServiceConnection.m
 libmachook_FILES += Compatibility/MacWSWorkspaceReopen.m
 libmachook_FILES += Compatibility/MacWSElectronPageAllocator.c
 libmachook_FILES += Compatibility/MacWSWeChatPageAllocator.c
+libmachook_FILES += Compatibility/MacWSImageCaptureConnection.m
 libmachook_FRAMEWORKS = AudioToolbox CoreGraphics CoreImage CoreText ImageIO IOKit IOSurface Metal
 # -isystem: use the vendored iOS xpc headers (the theos iPhoneOS SDK ships
 # without xpc/). See ../vendor/ios-xpc/README.md.
