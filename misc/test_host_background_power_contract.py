@@ -175,6 +175,19 @@ def test_only_owned_app_roots_and_descendants_are_suspended() -> None:
     assert "killall" not in transition
 
 
+def test_chatgpt_local_executor_tree_survives_workspace_sleep() -> None:
+    collect = body(
+        HOSTD,
+        "static NSArray<NSDictionary *> *CollectWorkspaceApplicationProcesses",
+        "static void PersistSuspendedWorkspaceProcesses",
+    )
+    assert "@\"/Applications/ChatGPT.app/Contents/MacOS/ChatGPT\"" in HOSTD
+    assert "IsWorkspaceKeepaliveRootExecutable(session.rootPath)" in collect
+    assert collect.index("IsWorkspaceKeepaliveRootExecutable(session.rootPath)") < \
+        collect.index("AddWorkspaceProcessAndDescendants(processes, pid, identifier)")
+    assert "keepalive id=%@ pid=%d executable=%@" in HOSTD
+
+
 def test_windowserver_blocks_completions_until_the_wake_edge() -> None:
     wait = body(
         MACHOOK,

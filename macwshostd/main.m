@@ -2098,6 +2098,23 @@ static void AddWorkspaceProcessAndDescendants(
     }
 }
 
+// A sleeping workspace normally pauses every visible Aqua application. Keep
+// only the explicitly named local-executor host tree alive so a scheduled
+// ChatGPT local task can still reach the chroot filesystem while the screen
+// is locked. The root path is matched exactly against the tracked session;
+// helpers inherit liveness through that root, and all other applications keep
+// the existing SIGSTOP/SIGCONT lifecycle.
+static BOOL IsWorkspaceKeepaliveRootExecutable(NSString *path) {
+    static NSArray<NSString *> *executables;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        executables = @[
+            @"/Applications/ChatGPT.app/Contents/MacOS/ChatGPT",
+        ];
+    });
+    return path.length && [executables containsObject:path];
+}
+
 static NSArray<NSDictionary *> *CollectWorkspaceApplicationProcesses(void) {
     NSMutableDictionary<NSNumber *, NSDictionary *> *processes =
         [NSMutableDictionary dictionary];
@@ -2139,6 +2156,11 @@ static NSArray<NSDictionary *> *CollectWorkspaceApplicationProcesses(void) {
         if (!session.matchesLiveProcess) continue;
         pid_t pid = session.pid;
         NSString *identifier = session.identifier ?: @"application";
+        if (IsWorkspaceKeepaliveRootExecutable(session.rootPath)) {
+            HostLog(@"workspace-power keepalive id=%@ pid=%d executable=%@",
+                    identifier, pid, session.rootPath);
+            continue;
+        }
         AddWorkspaceProcessAndDescendants(processes, pid, identifier);
     }
 
