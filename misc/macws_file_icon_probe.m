@@ -14,6 +14,12 @@ int main(int argc, const char *argv[]) {
     alarm(10);
     @autoreleasepool {
         NSString *path = [NSString stringWithUTF8String:argv[1]];
+        // NSWorkspace may return a default icon even when lookup fails.
+        // A nonexistent or invalid selection must never be reported as a pass.
+        if (!path.length || ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+            fprintf(stderr, "icon-probe: selected file does not exist or path is invalid\n");
+            return 1;
+        }
         NSURL *url = [NSURL fileURLWithPath:path];
         NSError *error = nil;
         NSDictionary *values = [url resourceValuesForKeys:@[
@@ -23,6 +29,7 @@ int main(int argc, const char *argv[]) {
         printf("icon-probe path=%s properties=%s error=%s\n", argv[1],
                values.description.UTF8String ?: "nil", error.description.UTF8String ?: "nil");
         fflush(stdout);
+        if (!values) return 1;
         NSImage *icon = [[NSWorkspace sharedWorkspace] iconForFile:path];
         printf("icon-probe completed image=%s size=%.1fx%.1f\n",
                icon ? "yes" : "no", icon.size.width, icon.size.height);
@@ -53,6 +60,7 @@ int main(int argc, const char *argv[]) {
         }
         printf("icon-probe rendered pixels=4096 visible=%u colored=%u\n", visible, colored);
         fflush(stdout);
+        if (!visible) return 6;
         if (argc == 3) {
             NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG
                                                properties:@{}];
@@ -67,9 +75,9 @@ int main(int argc, const char *argv[]) {
                 if (amount <= 0) break;
                 written += (size_t)amount;
             }
-            close(fd);
-            if (written != png.length) { unlink(argv[2]); return 5; }
+            int closeResult = close(fd);
+            if (written != png.length || closeResult != 0) { unlink(argv[2]); return 5; }
         }
-        return visible ? 0 : 6;
+        return 0;
     }
 }

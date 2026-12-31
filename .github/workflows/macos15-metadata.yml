@@ -10,6 +10,8 @@ on:
       - "misc/test_vision_ocr.py"
       - "misc/macws_frame_to_png.py"
       - "misc/test_frame_to_png.py"
+      - "misc/macws_file_icon_probe.m"
+      - "misc/test_file_icon_public.py"
   workflow_dispatch:
 permissions:
   contents: read
@@ -38,3 +40,7 @@ jobs:
 
       - name: Offline synthetic PNG conversion
         run: python -m unittest discover -s misc -p test_frame_to_png.py -v
+
+      - name: Public AppKit file icon checks
+        if: runner.os == 'macOS'
+        run: python -m unittest discover -s misc -p test_file_icon_public.py -v
