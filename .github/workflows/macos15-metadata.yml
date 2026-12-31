@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,16 @@ jobs:
         run: python -m unittest discover -s misc -p test_macos15_metadata.py -v
       - name: Read actual supported macOS 15 runner metadata
         if: runner.os == 'macOS'
-        run: python misc/macos15_metadata.py --live
+        env:
+          REQUESTED_RUNNER: ${{ matrix.os }}
+        run: |
+          actual="$(uname -m)"
+          printf 'runner=%s architecture=%s\n' "$REQUESTED_RUNNER" "$actual"
+          case "$REQUESTED_RUNNER:$actual" in
+            macos-15:arm64|macos-15-intel:x86_64) ;;
+            *) echo "Unexpected Mac architecture" >&2; exit 1 ;;
+          esac
+          python misc/macos15_metadata.py --live
 
       - name: Independent public Vision OCR checks
         run: python -m unittest discover -s misc -p test_vision_ocr.py -v
