@@ -42,6 +42,15 @@ def check_metadata(meta: object, source: str) -> dict:
     return {**result, "metadata_match": True, "reason": "metadata_only"}
 
 
+class UniqueKeysDict(dict):
+    """Reject ambiguous plist dictionaries rather than silently accepting the last value."""
+
+    def __setitem__(self, key, value):
+        if key in self:
+            raise ValueError("duplicate metadata key")
+        super().__setitem__(key, value)
+
+
 def read_plist(path: Path) -> object:
     # Accept one explicit metadata file; do not walk, modify, or mount a system.
     if not path.is_file():
@@ -50,7 +59,7 @@ def read_plist(path: Path) -> object:
         data = f.read(65537)
     if len(data) > 65536:
         raise ValueError("metadata file exceeds 64 KiB")
-    return plistlib.loads(data)
+    return plistlib.loads(data, dict_type=UniqueKeysDict)
 
 
 def live_metadata() -> dict:

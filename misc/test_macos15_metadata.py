@@ -4,11 +4,13 @@ import io
 import json
 import plistlib
 import tempfile
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from macos15_metadata import check_metadata, main
+from macos15_metadata import check_metadata, main, live_metadata
 
 
 def sample(**fields):
@@ -104,6 +106,63 @@ class MetadataTests(unittest.TestCase):
             rc, result = self.cli(["--live"])
         self.assertEqual(rc, 1)
         self.assertFalse(result["metadata_match"])
+
+    def test_conflicting_duplicate_keys_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "ambiguous.plist"
+            p.write_bytes(b'<?xml version="1.0"?><plist version="1.0"><dict>'
+                          b'<key>ProductName</key><string>macOS</string>'
+                          b'<key>ProductVersion</key><string>13.4</string>'
+                          b'<key>ProductVersion</key><string>15.4.1</string>'
+                          b'<key>ProductBuildVersion</key><string>24E263</string>'
+                          b'</dict></plist>')
+            rc, result = self.cli(["--plist", str(p)])
+            self.assertEqual(rc, 1)
+            self.assertEqual(result["reason"], "metadata_read_error")
+            self.assertIsNone(result["runtime_compatible"])
+
+    def test_live_uses_only_official_sw_vers_and_keeps_labels(self):
+        outputs = [subprocess.CompletedProcess([], 0, stdout=value + "\n")
+                   for value in ("macOS", "15.4.1", "24E263")]
+        with patch("macos15_metadata.platform.system", return_value="Darwin"), \
+                patch("macos15_metadata.subprocess.run", side_effect=outputs) as run:
+            result = live_metadata()
+        self.assertEqual(result, sample())
+        self.assertEqual([x.args[0] for x in run.call_args_list],
+                         [["/usr/bin/sw_vers", "-productName"],
+                          ["/usr/bin/sw_vers", "-productVersion"],
+                          ["/usr/bin/sw_vers", "-buildVersion"]])
+        self.assertTrue(all(x.kwargs["check"] and x.kwargs["timeout"] == 5
+                            for x in run.call_args_list))
+
+    def test_live_errors_do_not_produce_success(self):
+        for error in (subprocess.TimeoutExpired(["sw_vers"], 5),
+                      subprocess.CalledProcessError(1, ["sw_vers"]),
+                      FileNotFoundError("sw_vers")):
+            with self.subTest(error=type(error).__name__):
+                with patch("macos15_metadata.platform.system", return_value="Darwin"), \
+                        patch("macos15_metadata.subprocess.run", side_effect=error):
+                    rc, result = self.cli(["--live"])
+                self.assertEqual(rc, 1)
+                self.assertEqual(result["reason"], "metadata_read_error")
+                self.assertIsNone(result["runtime_compatible"])
+
+    def test_actual_cli_exit_code_json_and_unchanged_input(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "version.plist"
+            program = Path(__file__).with_name("macos15_metadata.py")
+            for meta, expected in ((sample(), 0), (sample(ProductVersion="13.4"), 1)):
+                with self.subTest(expected=expected):
+                    original = plistlib.dumps(meta, fmt=plistlib.FMT_BINARY)
+                    p.write_bytes(original)
+                    result = subprocess.run([sys.executable, str(program), "--plist", str(p)],
+                                            text=True, capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    receipt = json.loads(result.stdout)
+                    self.assertEqual(receipt["metadata_match"], expected == 0)
+                    self.assertIsNone(receipt["runtime_compatible"])
+                    self.assertEqual(p.read_bytes(), original)
 
 
 if __name__ == "__main__":
