@@ -8,6 +8,8 @@ on:
       - ".github/workflows/macos15-metadata.yml"
       - "misc/vision_ocr.swift"
       - "misc/test_vision_ocr.py"
+      - "misc/macws_frame_to_png.py"
+      - "misc/test_frame_to_png.py"
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,3 +35,6 @@ jobs:
 
       - name: Independent public Vision OCR checks
         run: python -m unittest discover -s misc -p test_vision_ocr.py -v
+
+      - name: Offline synthetic PNG conversion
+        run: python -m unittest discover -s misc -p test_frame_to_png.py -v
