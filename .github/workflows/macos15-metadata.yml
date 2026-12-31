@@ -1,0 +1,30 @@
+name: macOS 15 metadata acceptance
+on:
+  push:
+    branches: ["15"]
+    paths:
+      - "misc/macos15_metadata.py"
+      - "misc/test_macos15_metadata.py"
+      - ".github/workflows/macos15-metadata.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  metadata:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Isolated metadata tests
+        run: python -m unittest discover -s misc -p test_macos15_metadata.py -v
+      - name: Read actual supported macOS 15 runner metadata
+        if: runner.os == 'macOS'
+        run: python misc/macos15_metadata.py --live

@@ -1,5 +1,7 @@
 # padmac
 
+> **`15` 迁移分支（未部署）**：macOS 15 目标核验与验收范围见 [迁移说明](docs/MACOS_15_MIGRATION_CN.md)。下方 macOS 13.4 内容均为原有历史基线，不代表 15 已适配。请勿按旧部署流程使用本分支启动 15。
+
 **把你的越狱 iPad 变成一个可以直接用手指操作、也能接键盘的 macOS 工作区。**
 
 padmac 来源于 [macPad](https://github.com/DCMMC/macPad) 项目。本仓库是 macPad 的中文 fork——用中文重写说明文档，并整理适合实际部署和恢复的流程；上游代码、贡献者和 GPL-3.0 许可都保留。
