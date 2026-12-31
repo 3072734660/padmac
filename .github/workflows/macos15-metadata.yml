@@ -6,6 +6,8 @@ on:
       - "misc/macos15_metadata.py"
       - "misc/test_macos15_metadata.py"
       - ".github/workflows/macos15-metadata.yml"
+      - "misc/vision_ocr.swift"
+      - "misc/test_vision_ocr.py"
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,3 +30,6 @@ jobs:
       - name: Read actual supported macOS 15 runner metadata
         if: runner.os == 'macOS'
         run: python misc/macos15_metadata.py --live
+
+      - name: Independent public Vision OCR checks
+        run: python -m unittest discover -s misc -p test_vision_ocr.py -v
