@@ -66,6 +66,52 @@ class VisionPositiveTests(MacPublicAPITestCase):
         subprocess.run(["/usr/bin/swiftc", str(cls.source / "vision_ocr.swift"),
                         "-o", str(cls.ocr)], check=True, timeout=120)
 
+    def test_language_listing_and_invalid_selection(self):
+        result = self.execute(self.ocr, "--list-languages")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        languages = json.loads(result.stdout)
+        self.assertIn("zh-Hans", languages)
+        self.assertIn("zh-Hant", languages)
+        self.assertIn("en-US", languages)
+        self.assertEqual(languages, sorted(set(languages)))
+        image, _ = text_fixture(self.root)
+        for codes in ("xx-NOT-A-LANGUAGE", "zh-Hans,,en-US", "zh-Hans,zh-Hans", "en-US,zh-Hans"):
+            with self.subTest(codes=codes):
+                invalid = self.execute(self.ocr, "--json", "--languages", codes, image)
+                self.assertEqual(invalid.returncode, 2, invalid.stderr)
+                self.assertEqual(invalid.stdout, "")
+
+    def test_positive_simplified_and_traditional_chinese(self):
+        candidates = (
+            Path("/System/Library/Fonts/PingFang.ttc"),
+            Path("/System/Library/Fonts/Supplemental/PingFang.ttc"),
+            Path("/System/Library/Fonts/Supplemental/Songti.ttc"),
+            Path("/System/Library/Fonts/Supplemental/STHeiti Medium.ttc"),
+        )
+        font = None
+        for path in candidates:
+            if path.is_file():
+                try:
+                    font = ImageFont.truetype(str(path), size=92)
+                    break
+                except OSError:
+                    pass
+        self.assertIsNotNone(font, "stock Mac Chinese font unavailable")
+        for lang, token in (("zh-Hans", "中文测试"), ("zh-Hant", "中文測試")):
+            with self.subTest(lang=lang):
+                image = Image.new("RGB", (1100, 480), "white")
+                ImageDraw.Draw(image).text((95, 115), token + " 1527", font=font, fill="black")
+                path = self.root / (lang + ".png")
+                image.save(path)
+                original = path.read_bytes()
+                result = self.execute(self.ocr, "--languages", lang + ",en-US", "--json", path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                recognized = "".join("".join(item["text"].split())
+                                     for item in json.loads(result.stdout))
+                self.assertIn(token, recognized, recognized)
+                self.assertIn("1527", recognized)
+                self.assertEqual(path.read_bytes(), original)
+
     def recognized_box(self, path):
         original = path.read_bytes()
         result = self.execute(self.ocr, "--json", path)
