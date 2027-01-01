@@ -29,7 +29,78 @@ def colors_fixture(path):
     image.save(path)
 
 
+def glyph_signature(font, character):
+    mask = font.getmask(character, mode="L")
+    return mask.size, bytes(mask), mask.getbbox()
+
+
+def missing_glyphs(font, text):
+    """Detect blank and .notdef glyphs before attributing errors to Vision."""
+    missing = glyph_signature(font, "\U0010ffff")
+    result = []
+    for character in dict.fromkeys(text):
+        if character.isspace():
+            continue
+        signature = glyph_signature(font, character)
+        if signature[2] is None or signature == missing:
+            result.append(character)
+    return result
+
+
+def chinese_fixture_fonts(lang, text):
+    candidates = (
+        Path("/System/Library/Fonts/PingFang.ttc"),
+        Path("/System/Library/Fonts/Supplemental/PingFang.ttc"),
+        Path("/System/Library/Fonts/Supplemental/Songti.ttc"),
+        Path("/System/Library/Fonts/Supplemental/STHeiti Medium.ttc"),
+    )
+    regional = ("sc", "simplified") if lang == "zh-Hans" else ("tc", "traditional")
+    fallback = None
+    preferred = None
+    original_checked = False
+    original = None
+    for path in candidates:
+        if not path.is_file():
+            continue
+        for index in range(64):
+            try:
+                font = ImageFont.truetype(str(path), size=92, index=index)
+            except OSError:
+                break
+            absent = missing_glyphs(font, text)
+            name = " ".join(font.getname())
+            if index == 0:
+                print(f"{lang} fixture {path.name}[0] {name}: missing={absent!r}", flush=True)
+            entry = (font, f"{path.name}[{index}] {name}")
+            if not original_checked:
+                original_checked = True
+                if not absent:
+                    original = entry
+            if absent:
+                continue
+            if fallback is None:
+                fallback = entry
+            if any(tag in name.lower().split() for tag in regional):
+                preferred = entry
+                break
+        if preferred is not None:
+            break
+    if fallback is None:
+        raise AssertionError(f"stock Mac font lacks required fixture glyphs for {lang}")
+    selected = preferred or fallback
+    # Keep the previous test face whenever it had all the required glyphs.
+    # A different face must not silently turn a genuine OCR failure green.
+    if original is not None and original[1] != selected[1]:
+        return [original, selected]
+    return [selected]
+
+
 class FixtureTests(unittest.TestCase):
+    def test_missing_glyph_detection(self):
+        font = ImageFont.load_default(size=84)
+        self.assertEqual(missing_glyphs(font, "PADMAC 1527"), [])
+        self.assertEqual(missing_glyphs(font, "測試測"), ["測", "試"])
+
     def test_exif_fixture_dimensions(self):
         with tempfile.TemporaryDirectory() as td:
             upright, rotated = text_fixture(Path(td))
@@ -82,35 +153,23 @@ class VisionPositiveTests(MacPublicAPITestCase):
                 self.assertEqual(invalid.stdout, "")
 
     def test_positive_simplified_and_traditional_chinese(self):
-        candidates = (
-            Path("/System/Library/Fonts/PingFang.ttc"),
-            Path("/System/Library/Fonts/Supplemental/PingFang.ttc"),
-            Path("/System/Library/Fonts/Supplemental/Songti.ttc"),
-            Path("/System/Library/Fonts/Supplemental/STHeiti Medium.ttc"),
-        )
-        font = None
-        for path in candidates:
-            if path.is_file():
-                try:
-                    font = ImageFont.truetype(str(path), size=92)
-                    break
-                except OSError:
-                    pass
-        self.assertIsNotNone(font, "stock Mac Chinese font unavailable")
         for lang, token in (("zh-Hans", "中文测试"), ("zh-Hant", "中文測試")):
-            with self.subTest(lang=lang):
-                image = Image.new("RGB", (1100, 480), "white")
-                ImageDraw.Draw(image).text((95, 115), token + " 1527", font=font, fill="black")
-                path = self.root / (lang + ".png")
-                image.save(path)
-                original = path.read_bytes()
-                result = self.execute(self.ocr, "--languages", lang + ",en-US", "--json", path)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                recognized = "".join("".join(item["text"].split())
-                                     for item in json.loads(result.stdout))
-                self.assertIn(token, recognized, recognized)
-                self.assertIn("1527", recognized)
-                self.assertEqual(path.read_bytes(), original)
+            for index, (font, description) in enumerate(chinese_fixture_fonts(lang, token + " 1527")):
+                with self.subTest(lang=lang, font=description):
+                    self.assertEqual(missing_glyphs(font, token + " 1527"), [])
+                    print(f"{lang} selected font: {description}", flush=True)
+                    image = Image.new("RGB", (1100, 480), "white")
+                    ImageDraw.Draw(image).text((95, 115), token + " 1527", font=font, fill="black")
+                    path = self.root / f"{lang}-{index}.png"
+                    image.save(path)
+                    original = path.read_bytes()
+                    result = self.execute(self.ocr, "--languages", lang + ",en-US", "--json", path)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    recognized = "".join("".join(item["text"].split())
+                                         for item in json.loads(result.stdout))
+                    self.assertIn(token, recognized, f"{description}: {recognized!r}")
+                    self.assertIn("1527", recognized)
+                    self.assertEqual(path.read_bytes(), original)
 
     def recognized_box(self, path):
         original = path.read_bytes()
