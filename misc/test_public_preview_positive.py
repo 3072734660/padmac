@@ -171,6 +171,30 @@ class VisionPositiveTests(MacPublicAPITestCase):
                     self.assertIn("1527", recognized)
                     self.assertEqual(path.read_bytes(), original)
 
+    def test_chinese_and_latin_same_image(self):
+        for lang, token in (("zh-Hans", "中文测试"), ("zh-Hant", "中文測試")):
+            content = token + " PADMAC 1527"
+            for index, (font, description) in enumerate(chinese_fixture_fonts(lang, content)):
+                with self.subTest(lang=lang, font=description):
+                    self.assertEqual(missing_glyphs(font, content), [])
+                    image = Image.new("RGB", (1600, 480), "white")
+                    draw = ImageDraw.Draw(image)
+                    bounds = draw.textbbox((95, 115), content, font=font)
+                    self.assertLess(bounds[2], image.width)
+                    self.assertLess(bounds[3], image.height)
+                    draw.text((95, 115), content, font=font, fill="black")
+                    path = self.root / f"{lang}-mixed-{index}.png"
+                    image.save(path)
+                    original = path.read_bytes()
+                    result = self.execute(self.ocr, "--languages", lang + ",en-US", "--json", path)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    recognized = "".join("".join(item["text"].split())
+                                         for item in json.loads(result.stdout))
+                    self.assertIn(token, recognized, f"{description}: {recognized!r}")
+                    self.assertIn("PADMAC", recognized.upper())
+                    self.assertIn("1527", recognized)
+                    self.assertEqual(path.read_bytes(), original)
+
     def recognized_box(self, path):
         original = path.read_bytes()
         result = self.execute(self.ocr, "--json", path)

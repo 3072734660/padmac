@@ -59,13 +59,37 @@ def main():
     parser.add_argument("--effect-y", type=parse_range, default=(1160, 1200))
     args = parser.parse_args()
 
+    if args.width <= 0 or args.height <= 0:
+        parser.error("frame dimensions must be positive")
+    for label, start, length in (
+        ("stripe", args.stripe_x, args.stripe_width),
+        ("effect", args.effect_x, args.effect_width),
+    ):
+        if start < 0 or length <= 0 or start + length > args.width:
+            parser.error("%s x range must be inside frame width %d" %
+                         (label, args.width))
+    for label, (start, end) in (
+        ("sharp", args.sharp_y), ("effect", args.effect_y)
+    ):
+        if not 0 <= start < end <= args.height:
+            parser.error("%s y range must be inside frame height %d" %
+                         (label, args.height))
+
     expected = args.width * args.height * 4
-    actual = os.path.getsize(args.raw)
+    try:
+        actual = os.path.getsize(args.raw)
+    except OSError as error:
+        parser.error("unable to inspect raw frame: %s" % error)
     if actual != expected:
         parser.error("raw size is %#x, expected %#x for %dx%d BGRA" %
                      (actual, expected, args.width, args.height))
-    with open(args.raw, "rb") as source:
-        frame = source.read()
+    try:
+        with open(args.raw, "rb") as source:
+            frame = source.read(expected + 1)
+    except OSError as error:
+        parser.error("unable to read raw frame: %s" % error)
+    if len(frame) != expected:
+        parser.error("raw size changed during read")
 
     section_width = args.stripe_width // 3
     effect_end = args.effect_x + args.effect_width
@@ -83,13 +107,19 @@ def main():
             parser.error("not enough complete %d-pixel cycles in section %s" %
                          (period, name))
         x_range = (x_start, x_start + cycles * period)
+        if not 0 <= x_range[0] < x_range[1] <= args.width:
+            parser.error("computed x range outside frame in section %s" % name)
 
         sharp = profile_metrics(grayscale_profile(
             frame, args.width, x_range, args.sharp_y), period)
         effect = profile_metrics(grayscale_profile(
             frame, args.width, x_range, args.effect_y), period)
+        # An absent source fundamental cannot define attenuation. Ignore
+        # numerical cancellation residue from a constant profile.
+        if sharp[0] <= 1e-9:
+            parser.error("no measurable sharp fundamental in section %s" % name)
         suppression_db = (20.0 * math.log10(sharp[0] / effect[0])
-                          if effect[0] else math.inf)
+                          if effect[0] > 1e-9 else math.inf)
         results[name] = (sharp, effect, suppression_db)
         print("%s x=%d:%d period=%dpx" %
               (name, x_range[0], x_range[1], period))
